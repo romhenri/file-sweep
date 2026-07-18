@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>File Sweep</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  :root {
+    --bg: #12121a;
+    --surface: #1c1c28;
+    --surface2: #252534;
+    --border: #32324a;
+    --text: #eeeef5;
+    --muted: #8c8ca8;
+    --red: #ff4d6d;
+    --green: #2dd881;
+    --yellow: #ffc43d;
+    --blue: #4d9fff;
+  }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    overflow: hidden;
+  }
+  button { font-family: inherit; cursor: pointer; border: none; }
+  svg.icon {
+    width: 1em; height: 1em; flex-shrink: 0;
+    fill: none; stroke: currentColor; stroke-width: 2.1;
+    stroke-linecap: round; stroke-linejoin: round;
+    vertical-align: -0.125em;
+  }
+
+  .screen { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; }
+  .screen.active { display: flex; }
+
+  /* ============ picker screen ============ */
+  #picker { justify-content: center; gap: 24px; padding: 24px; }
+  #picker h1 { font-size: 44px; display: flex; align-items: center; gap: 12px; }
+  #picker h1 svg.icon { color: #ff5f6d; }
+  #picker p.sub { color: var(--muted); font-size: 16px; margin-top: -12px; }
+  .picker-box { width: min(560px, 92vw); background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 24px; display: flex; flex-direction: column; gap: 14px; }
+  .path-row { display: flex; gap: 8px; }
+  .path-row input {
+    flex: 1; background: var(--surface2); border: 1px solid var(--border); color: var(--text);
+    border-radius: 12px; padding: 13px 16px; font-size: 15px; outline: none;
+  }
+  .path-row input:focus { border-color: var(--blue); }
+  .btn-primary {
+    background: linear-gradient(135deg, #ff5f6d, #ffc371); color: #1a1a1a; font-weight: 700;
+    border-radius: 12px; padding: 13px 22px; font-size: 15px; transition: transform .1s;
+  }
+  .btn-primary:hover { transform: scale(1.04); }
+  .quick { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip {
+    background: var(--surface2); border: 1px solid var(--border); color: var(--text);
+    border-radius: 999px; padding: 8px 16px; font-size: 13px; transition: all .15s;
+  }
+  .chip:hover { border-color: var(--blue); background: #2a2a44; }
+  #browserPanel { display: flex; flex-direction: column; gap: 10px; background: var(--surface2); border-radius: 12px; padding: 12px; max-height: 320px; }
+  .browser-toolbar { display: flex; align-items: center; gap: 8px; }
+  .browser-toolbar .mini {
+    background: var(--surface); border: 1px solid var(--border); color: var(--text);
+    border-radius: 8px; padding: 7px 10px; font-size: 14px; display: flex; align-items: center;
+  }
+  .browser-toolbar .mini:hover { border-color: var(--blue); }
+  #browserPath { flex: 1; font-size: 12px; color: var(--muted); word-break: break-all; }
+  #browserList { overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+  #browserList button {
+    text-align: left; background: none; color: var(--text); padding: 9px 10px; border-radius: 8px;
+    font-size: 14px; display: flex; align-items: center; gap: 9px;
+  }
+  #browserList button:hover { background: #34344e; }
+  #browserList button svg.icon { color: var(--blue); }
+  #browserList .empty { color: var(--muted); font-size: 13px; padding: 8px 10px; }
+
+  /* ============ game screen ============ */
+  #game { padding: 16px 16px 20px; gap: 12px; }
+  .topbar { width: min(680px, 100%); display: flex; align-items: center; gap: 14px; }
+  .topbar .folder { font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+  .topbar .counter { font-size: 14px; font-weight: 700; white-space: nowrap; }
+  .progress { flex: 1; height: 8px; background: var(--surface2); border-radius: 99px; overflow: hidden; }
+  .progress > div { height: 100%; width: 0%; background: linear-gradient(90deg, #ff5f6d, #ffc371); border-radius: 99px; transition: width .3s; }
+  .btn-exit { background: var(--surface2); color: var(--muted); border-radius: 8px; padding: 6px 12px; font-size: 13px; }
+  .btn-exit:hover { color: var(--text); }
+
+  .stats { display: flex; gap: 10px; font-size: 13px; color: var(--muted); }
+  .stats b { color: var(--text); }
+  .stats .freed b { color: var(--green); }
+
+  /* card stack */
+  .stack { position: relative; width: min(560px, 94vw); flex: 1; min-height: 0; }
+  .card {
+    position: absolute; inset: 0;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 24px;
+    display: flex; flex-direction: column; overflow: hidden;
+    box-shadow: 0 20px 60px rgba(0,0,0,.45);
+    touch-action: none; user-select: none;
+  }
+  .card.behind { transform: scale(.95) translateY(14px); opacity: .6; transition: transform .3s, opacity .3s; }
+  .card.dragging { transition: none; cursor: grabbing; }
+  .card.fly { transition: transform .45s cubic-bezier(.3,.7,.4,1), opacity .45s; }
+
+  .preview {
+    flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center;
+    background: #0d0d14; position: relative; overflow: hidden;
+  }
+  .preview img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .preview video { max-width: 100%; max-height: 100%; }
+  .preview iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+  .preview pre {
+    width: 100%; height: 100%; overflow: auto; padding: 18px; font-size: 12px;
+    font-family: ui-monospace, Menlo, monospace; color: #c9c9de; white-space: pre-wrap; word-break: break-word;
+  }
+  .preview .bigicon { font-size: 110px; color: var(--muted); filter: drop-shadow(0 8px 24px rgba(0,0,0,.5)); }
+  .preview audio { width: 85%; }
+  .audio-wrap { display: flex; flex-direction: column; align-items: center; gap: 24px; width: 100%; }
+
+  .stamp {
+    position: absolute; top: 26px; font-size: 34px; font-weight: 900; letter-spacing: 2px;
+    padding: 6px 18px; border: 4px solid; border-radius: 12px; opacity: 0; transform: rotate(-14deg);
+    pointer-events: none; z-index: 5;
+  }
+  .stamp.trash { left: auto; right: 22px; color: var(--red); border-color: var(--red); transform: rotate(14deg); }
+  .stamp.keep { left: 22px; color: var(--green); border-color: var(--green); }
+
+  .meta { padding: 14px 20px; display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--border); background: var(--surface); }
+  .meta .fname { font-size: 17px; font-weight: 700; word-break: break-all; }
+  .meta .fdetails { font-size: 12.5px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }
+
+  /* rename overlay */
+  .rename-overlay {
+    position: absolute; inset: 0; background: rgba(10,10,16,.82); backdrop-filter: blur(6px);
+    display: none; align-items: center; justify-content: center; z-index: 10; flex-direction: column; gap: 14px; padding: 24px;
+  }
+  .rename-overlay.open { display: flex; }
+  .rename-overlay input {
+    width: 100%; max-width: 420px; background: var(--surface2); border: 2px solid var(--yellow);
+    color: var(--text); border-radius: 14px; padding: 14px 18px; font-size: 17px; outline: none; text-align: center;
+  }
+  .rename-overlay .hint { color: var(--muted); font-size: 13px; }
+
+  /* action buttons */
+  .actions { width: min(680px, 100%); position: relative; display: flex; gap: 18px; align-items: center; justify-content: center; }
+  .action-btn {
+    border-radius: 999px; font-weight: 800; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    transition: transform .12s, box-shadow .12s; color: #fff; gap: 3px;
+  }
+  .action-btn:hover { transform: scale(1.09); }
+  .action-btn:active { transform: scale(.94); }
+  .action-btn .ico { font-size: 26px; line-height: 1; display: flex; }
+  .action-btn .lbl { font-size: 11px; letter-spacing: 1px; }
+  .btn-delete { width: 84px; height: 84px; background: radial-gradient(circle at 30% 30%, #ff7089, var(--red)); box-shadow: 0 8px 26px rgba(255,77,109,.35); }
+  .btn-keep   { width: 84px; height: 84px; background: radial-gradient(circle at 30% 30%, #56e8a0, var(--green)); box-shadow: 0 8px 26px rgba(45,216,129,.35); color: #0c3320; }
+  .btn-rename { width: 84px; height: 84px; background: radial-gradient(circle at 30% 30%, #ffd76e, var(--yellow)); box-shadow: 0 8px 26px rgba(255,196,61,.3); color: #4a3600; }
+  .btn-undo   { position: absolute; left: 0; width: 52px; height: 52px; background: var(--surface2); color: var(--muted); border: 1px solid var(--border); }
+  .btn-undo:not(:disabled):hover { color: var(--text); }
+  .btn-undo:disabled { opacity: .35; cursor: default; transform: none; }
+
+  /* destinations */
+  .destinations { width: min(680px, 100%); display: flex; gap: 8px; align-items: center; overflow-x: auto; padding: 4px 2px 6px; }
+  .destinations::-webkit-scrollbar { height: 5px; }
+  .destinations::-webkit-scrollbar-thumb { background: var(--border); border-radius: 99px; }
+  .dest-chip {
+    background: var(--surface); border: 1px solid var(--border); color: var(--text);
+    border-radius: 14px; padding: 9px 14px; font-size: 13px; white-space: nowrap;
+    display: flex; align-items: center; gap: 8px; transition: all .15s; flex-shrink: 0;
+  }
+  .dest-chip:hover { border-color: var(--blue); background: #23233c; transform: translateY(-2px); }
+  .dest-chip .key {
+    background: var(--surface2); border: 1px solid var(--border); border-radius: 6px;
+    font-size: 11px; padding: 1px 6px; color: var(--muted); font-weight: 700;
+  }
+  .dest-chip .rm { color: var(--muted); font-size: 14px; padding: 0 2px; }
+  .dest-chip .rm:hover { color: var(--red); }
+  .dest-add { border-style: dashed; color: var(--muted); }
+
+  /* combo */
+  #combo {
+    position: fixed; top: 18%; left: 50%; transform: translateX(-50%) scale(0); font-size: 40px; font-weight: 900;
+    background: linear-gradient(135deg, #ff5f6d, #ffc371); -webkit-background-clip: text; background-clip: text; color: transparent;
+    pointer-events: none; z-index: 50; transition: transform .25s cubic-bezier(.2,2,.4,1);
+  }
+  #combo.pop { transform: translateX(-50%) scale(1); }
+
+  /* toast */
+  #toast {
+    position: fixed; bottom: 28px; left: 50%; transform: translate(-50%, 80px);
+    background: var(--surface2); border: 1px solid var(--border); color: var(--text);
+    border-radius: 12px; padding: 11px 20px; font-size: 14px; transition: transform .3s; z-index: 60;
+    box-shadow: 0 10px 30px rgba(0,0,0,.4);
+  }
+  #toast.show { transform: translate(-50%, 0); }
+  #toast.err { border-color: var(--red); }
+
+  /* done screen */
+  #done { justify-content: center; gap: 18px; text-align: center; padding: 24px; }
+  #done .done-icon { font-size: 90px; color: var(--yellow); animation: bounce 1s infinite alternate; }
+  @keyframes bounce { from { transform: translateY(0); } to { transform: translateY(-16px); } }
+  #done h2 { font-size: 34px; }
+  #done .summary { display: flex; gap: 26px; justify-content: center; margin: 8px 0 12px; }
+  #done .summary div { display: flex; flex-direction: column; gap: 3px; }
+  #done .summary .num { font-size: 32px; font-weight: 800; }
+  #done .summary .lab { font-size: 13px; color: var(--muted); }
+
+  .kbd-hints { color: var(--muted); font-size: 12px; display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
+  .kbd-hints kbd { background: var(--surface2); border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; font-family: inherit; font-size: 11px; }
+</style>
+</head>
+<body>
+
+<!-- ============ ICON SPRITE ============ -->
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 2c1.5 3.5-1 5-1 7 0 1.2.9 2 2 2 1.5 0 2-1.5 2-3 2 1.5 4 4 4 7a7 7 0 1 1-14 0c0-5 4-7 7-13z"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
+  <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+  <symbol id="i-drive" viewBox="0 0 24 24"><line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></symbol>
+  <symbol id="i-disc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><line x1="2" y1="2" x2="9.54" y2="9.54"/><circle cx="11" cy="11" r="2"/></symbol>
+  <symbol id="i-type" viewBox="0 0 24 24"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></symbol>
+  <symbol id="i-award" viewBox="0 0 24 24"><circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/></symbol>
+</svg>
+
+<!-- ============ FOLDER PICKER ============ -->
+<div id="picker" class="screen active">
+  <h1><svg class="icon"><use href="#i-flame"/></svg> File Sweep</h1>
+  <p class="sub">Swipe your way to a clean desktop</p>
+  <div class="picker-box">
+    <div class="path-row">
+      <input id="dirInput" type="text" placeholder="/Users/you/Desktop" spellcheck="false">
+      <button class="btn-primary" onclick="startSession()">Start →</button>
+    </div>
+    <div class="quick">
+      <button class="chip" onclick="quickPick('Desktop')"><svg class="icon"><use href="#i-monitor"/></svg> Desktop</button>
+      <button class="chip" onclick="quickPick('Downloads')"><svg class="icon"><use href="#i-download"/></svg> Downloads</button>
+      <button class="chip" onclick="quickPick('Documents')"><svg class="icon"><use href="#i-file-text"/></svg> Documents</button>
+    </div>
+    <div id="browserPanel">
+      <div class="browser-toolbar">
+        <button class="mini" onclick="browseTo('~')" title="Home folder"><svg class="icon"><use href="#i-home"/></svg></button>
+        <button class="mini" onclick="browseUp()" title="Up one level"><svg class="icon"><use href="#i-arrow-up"/></svg></button>
+        <div id="browserPath"></div>
+      </div>
+      <div id="browserList"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ GAME ============ -->
+<div id="game" class="screen">
+  <div class="topbar">
+    <button class="btn-exit" onclick="exitSession()">← Exit</button>
+    <span class="folder" id="folderLabel"></span>
+    <div class="progress"><div id="progressFill"></div></div>
+    <span class="counter" id="counter"></span>
+  </div>
+  <div class="stats">
+    <span><svg class="icon"><use href="#i-check"/></svg> kept <b id="statKeep">0</b></span>
+    <span><svg class="icon"><use href="#i-trash"/></svg> deleted <b id="statDel">0</b></span>
+    <span><svg class="icon"><use href="#i-box"/></svg> moved <b id="statMove">0</b></span>
+    <span><svg class="icon"><use href="#i-edit"/></svg> renamed <b id="statRen">0</b></span>
+    <span class="freed"><svg class="icon"><use href="#i-drive"/></svg> freed <b id="statFreed">0 B</b></span>
+  </div>
+
+  <div class="stack" id="stack"></div>
+
+  <div class="actions">
+    <button class="action-btn btn-undo" id="undoBtn" onclick="undo()" disabled title="Undo (U)">
+      <span class="ico"><svg class="icon"><use href="#i-undo"/></svg></span>
+    </button>
+    <button class="action-btn btn-delete" onclick="act('delete')" title="Delete (←)">
+      <span class="ico"><svg class="icon"><use href="#i-trash"/></svg></span><span class="lbl">DELETE</span>
+    </button>
+    <button class="action-btn btn-rename" onclick="openRename()" title="Rename (R)">
+      <span class="ico"><svg class="icon"><use href="#i-edit"/></svg></span><span class="lbl">RENAME</span>
+    </button>
+    <button class="action-btn btn-keep" onclick="act('keep')" title="Keep (→)">
+      <span class="ico"><svg class="icon"><use href="#i-check"/></svg></span><span class="lbl">KEEP</span>
+    </button>
+  </div>
+
+  <div class="destinations" id="destRow"></div>
+
+  <div class="kbd-hints">
+    <span><kbd>←</kbd> delete</span>
+    <span><kbd>→</kbd> keep</span>
+    <span><kbd>R</kbd> rename</span>
+    <span><kbd>1-9</kbd> move to folder</span>
+    <span><kbd>U</kbd> undo</span>
+  </div>
+</div>
+
+<!-- ============ DONE ============ -->
+<div id="done" class="screen">
+  <div class="done-icon"><svg class="icon"><use href="#i-award"/></svg></div>
+  <h2>Folder cleared!</h2>
+  <div class="summary">
+    <div><span class="num" style="color:var(--green)" id="sumKeep">0</span><span class="lab">kept</span></div>
+    <div><span class="num" style="color:var(--red)" id="sumDel">0</span><span class="lab">deleted</span></div>
+    <div><span class="num" style="color:var(--blue)" id="sumMove">0</span><span class="lab">moved</span></div>
+    <div><span class="num" style="color:var(--yellow)" id="sumFreed">0 B</span><span class="lab">freed</span></div>
+  </div>
+  <button class="btn-primary" onclick="exitSession()">Organize another folder</button>
+</div>
+
+<div id="combo"></div>
+<div id="toast"></div>
+
+<script>
+// ---------- state ----------
+let files = [];          // remaining queue (current = files[0])
+let total = 0;
+let currentDir = '';
+let destinations = [];
+let stats = { keep: 0, del: 0, move: 0, ren: 0, freed: 0 };
+let lastAction = null;   // { type, file, from, to }
+let combo = 0, lastActTime = 0;
+let busy = false;
+
+const $ = id => document.getElementById(id);
+const icon = name => `<svg class="icon"><use href="#i-${name}"/></svg>`;
+
+// ---------- api ----------
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+const post = (path, body) => api(path, {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+});
+
+// ---------- init ----------
+(async () => {
+  let start = '~';
+  try {
+    const cfg = await api('/api/config');
+    destinations = cfg.destinations || [];
+    if (cfg.lastDir) { $('dirInput').value = cfg.lastDir; start = cfg.lastDir; }
+  } catch {}
+  browseTo(start);
+})();
+
+function quickPick(name) {
+  $('dirInput').value = '~/' + name;
+  startSession();
+}
+
+// ---------- folder browser ----------
+let browseParent = '';
+async function browseTo(dir) {
+  try {
+    const d = await api('/api/browse?dir=' + encodeURIComponent(dir));
+    browseParent = d.parent;
+    $('browserPath').textContent = d.dir;
+    $('dirInput').value = d.dir;
+    const list = $('browserList');
+    list.innerHTML = '';
+    if (!d.folders.length) list.innerHTML = '<div class="empty">No subfolders — hit Start to triage this folder</div>';
+    for (const f of d.folders) {
+      const b = document.createElement('button');
+      b.innerHTML = icon('folder') + escapeHtml(f);
+      b.onclick = () => browseTo(d.dir + '/' + f);
+      list.appendChild(b);
+    }
+  } catch (e) { toast(e.message, true); }
+}
+function browseUp() { if (browseParent) browseTo(browseParent); }
+
+// ---------- session ----------
+async function startSession() {
+  const dir = $('dirInput').value.trim();
+  if (!dir) return toast('Type a folder path', true);
+  try {
+    const data = await api('/api/files?dir=' + encodeURIComponent(dir));
+    if (!data.files.length) return toast('No files in that folder', true);
+    files = data.files;
+    total = files.length;
+    currentDir = data.dir;
+    stats = { keep: 0, del: 0, move: 0, ren: 0, freed: 0 };
+    lastAction = null; combo = 0;
+    $('folderLabel').innerHTML = icon('folder') + ' ' + escapeHtml(data.dir.split('/').pop());
+    $('folderLabel').title = data.dir;
+    showScreen('game');
+    renderDestinations();
+    renderStats();
+    renderStack();
+  } catch (e) { toast(e.message, true); }
+}
+
+function exitSession() { showScreen('picker'); browseTo($('dirInput').value || '~'); }
+
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  $(id).classList.add('active');
+}
+
+// ---------- rendering ----------
+function fmtSize(b) {
+  if (b < 1024) return b + ' B';
+  const u = ['KB', 'MB', 'GB', 'TB'];
+  let i = -1;
+  do { b /= 1024; i++; } while (b >= 1024 && i < u.length - 1);
+  return b.toFixed(b >= 100 ? 0 : 1) + ' ' + u[i];
+}
+function fmtDate(ms) {
+  return new Date(ms).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}
+function extIcon(f) {
+  const map = { '.zip': 'archive', '.dmg': 'disc', '.app': 'zap', '.doc': 'file-text', '.docx': 'file-text', '.xls': 'chart', '.xlsx': 'chart', '.ppt': 'play', '.pptx': 'play', '.psd': 'pen', '.ai': 'pen', '.sketch': 'pen', '.fig': 'pen', '.ttf': 'type', '.otf': 'type' };
+  return map[f.ext] || (f.preview === 'audio' ? 'music' : 'file');
+}
+
+function buildPreview(f) {
+  const url = '/api/preview?path=' + encodeURIComponent(f.path);
+  if (f.preview === 'image') return `<img src="${url}" alt="" draggable="false">`;
+  if (f.preview === 'video') return `<video src="${url}" controls muted></video>`;
+  if (f.preview === 'audio') return `<div class="audio-wrap"><div class="bigicon">${icon('music')}</div><audio src="${url}" controls></audio></div>`;
+  if (f.preview === 'pdf') return `<iframe src="${url}"></iframe>`;
+  if (f.preview === 'text') return `<pre data-src="${url}">loading…</pre>`;
+  return `<div class="bigicon">${icon(extIcon(f))}</div>`;
+}
+
+function buildCard(f, behind) {
+  const el = document.createElement('div');
+  el.className = 'card' + (behind ? ' behind' : '');
+  el.innerHTML = `
+    <div class="preview">
+      ${buildPreview(f)}
+      <div class="stamp trash">TRASH</div>
+      <div class="stamp keep">KEEP</div>
+    </div>
+    <div class="meta">
+      <div class="fname">${escapeHtml(f.name)}</div>
+      <div class="fdetails">
+        <span>${icon('drive')} ${fmtSize(f.size)}</span>
+        <span>${icon('tag')} ${f.ext ? f.ext.slice(1).toUpperCase() : 'file'}</span>
+        <span>${icon('calendar')} modified ${fmtDate(f.mtime)}</span>
+        <span>${icon('star')} created ${fmtDate(f.btime)}</span>
+      </div>
+    </div>
+    <div class="rename-overlay">
+      <input type="text" spellcheck="false">
+      <div class="hint"><kbd>Enter</kbd> to rename · <kbd>Esc</kbd> to cancel</div>
+    </div>`;
+  const pre = el.querySelector('pre[data-src]');
+  if (pre) fetch(pre.dataset.src).then(r => r.text()).then(t => pre.textContent = t).catch(() => pre.textContent = '(could not load preview)');
+  return el;
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function renderStack() {
+  const stack = $('stack');
+  stack.innerHTML = '';
+  if (!files.length) return finishSession();
+  if (files[1]) stack.appendChild(buildCard(files[1], true));
+  const top = buildCard(files[0], false);
+  stack.appendChild(top);
+  attachDrag(top);
+  renderProgress();
+}
+
+function renderProgress() {
+  const done = total - files.length;
+  $('progressFill').style.width = (done / total * 100) + '%';
+  $('counter').textContent = `${done}/${total}`;
+}
+
+function renderStats() {
+  $('statKeep').textContent = stats.keep;
+  $('statDel').textContent = stats.del;
+  $('statMove').textContent = stats.move;
+  $('statRen').textContent = stats.ren;
+  $('statFreed').textContent = fmtSize(stats.freed);
+}
+
+function renderDestinations() {
+  const row = $('destRow');
+  row.innerHTML = '';
+  destinations.forEach((d, i) => {
+    const chip = document.createElement('button');
+    chip.className = 'dest-chip';
+    chip.title = d;
+    chip.innerHTML = `${i < 9 ? `<span class="key">${i + 1}</span>` : ''}${icon('folder')} ${escapeHtml(d.split('/').pop())} <span class="rm" title="Remove">✕</span>`;
+    chip.onclick = (e) => {
+      if (e.target.classList.contains('rm')) removeDestination(d);
+      else act('move', d);
+    };
+    row.appendChild(chip);
+  });
+  const add = document.createElement('button');
+  add.className = 'dest-chip dest-add';
+  add.textContent = '+ Add destination folder';
+  add.onclick = addDestination;
+  row.appendChild(add);
+}
+
+async function addDestination() {
+  const dir = prompt('Destination folder path (will be created if missing):', currentDir + '/');
+  if (!dir) return;
+  try {
+    const cfg = await post('/api/destinations', { dir });
+    destinations = cfg.destinations;
+    renderDestinations();
+    toast('Destination added');
+  } catch (e) { toast(e.message, true); }
+}
+async function removeDestination(dir) {
+  try {
+    const cfg = await post('/api/destinations/remove', { dir });
+    destinations = cfg.destinations;
+    renderDestinations();
+  } catch (e) { toast(e.message, true); }
+}
+
+// ---------- drag / swipe ----------
+function attachDrag(card) {
+  let startX = 0, startY = 0, dx = 0, dy = 0, dragging = false;
+  const trash = card.querySelector('.stamp.trash');
+  const keep = card.querySelector('.stamp.keep');
+
+  card.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('video, audio, input, .rename-overlay, pre, iframe')) return;
+    dragging = true;
+    startX = e.clientX; startY = e.clientY;
+    card.classList.add('dragging');
+    card.setPointerCapture(e.pointerId);
+  });
+  card.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    dx = e.clientX - startX; dy = e.clientY - startY;
+    card.style.transform = `translate(${dx}px, ${dy * 0.4}px) rotate(${dx * 0.06}deg)`;
+    trash.style.opacity = Math.max(0, -dx / 100);
+    keep.style.opacity = Math.max(0, dx / 100);
+  });
+  const release = () => {
+    if (!dragging) return;
+    dragging = false;
+    card.classList.remove('dragging');
+    if (dx < -120) act('delete');
+    else if (dx > 120) act('keep');
+    else {
+      card.style.transition = 'transform .3s';
+      card.style.transform = '';
+      trash.style.opacity = 0; keep.style.opacity = 0;
+      setTimeout(() => card.style.transition = '', 300);
+    }
+    dx = 0; dy = 0;
+  };
+  card.addEventListener('pointerup', release);
+  card.addEventListener('pointercancel', release);
+}
+
+function flyOff(direction, cb) {
+  const card = $('stack').querySelector('.card:not(.behind)');
+  if (!card) return cb();
+  card.classList.add('fly');
+  const x = direction === 'left' ? -window.innerWidth : direction === 'right' ? window.innerWidth : 0;
+  const y = direction === 'down' ? window.innerHeight : direction === 'up' ? -window.innerHeight : -60;
+  card.style.transform = `translate(${x}px, ${y}px) rotate(${direction === 'left' ? -30 : direction === 'right' ? 30 : 0}deg)`;
+  card.style.opacity = 0;
+  const stamp = card.querySelector(direction === 'left' ? '.stamp.trash' : '.stamp.keep');
+  if (stamp && direction !== 'up' && direction !== 'down') stamp.style.opacity = 1;
+  setTimeout(cb, 320);
+}
+
+// ---------- actions ----------
+async function act(action, dest) {
+  if (busy || !files.length) return;
+  const f = files[0];
+  busy = true;
+  try {
+    if (action === 'keep') {
+      stats.keep++;
+      lastAction = { type: 'keep', file: f };
+      bumpCombo();
+      flyOff('right', advance);
+    } else if (action === 'delete') {
+      await post('/api/action', { action: 'delete', filePath: f.path });
+      stats.del++; stats.freed += f.size;
+      lastAction = { type: 'delete', file: f };
+      bumpCombo();
+      flyOff('left', advance);
+      toast(`"${f.name}" → Trash`);
+    } else if (action === 'move') {
+      const r = await post('/api/action', { action: 'move', filePath: f.path, dest });
+      stats.move++;
+      lastAction = { type: 'move', file: f, from: f.path, to: r.newPath };
+      bumpCombo();
+      flyOff('down', advance);
+      toast(`Moved → ${dest.split('/').pop()}`);
+    }
+  } catch (e) {
+    toast(e.message, true);
+    busy = false;
+    renderStack();
+    return;
+  }
+  renderStats();
+  updateUndoBtn();
+}
+
+function advance() {
+  files.shift();
+  busy = false;
+  renderStack();
+}
+
+function finishSession() {
+  $('sumKeep').textContent = stats.keep;
+  $('sumDel').textContent = stats.del;
+  $('sumMove').textContent = stats.move;
+  $('sumFreed').textContent = fmtSize(stats.freed);
+  showScreen('done');
+}
+
+// ---------- rename ----------
+function openRename() {
+  const card = $('stack').querySelector('.card:not(.behind)');
+  if (!card || !files.length) return;
+  const overlay = card.querySelector('.rename-overlay');
+  const input = overlay.querySelector('input');
+  overlay.classList.add('open');
+  input.value = files[0].name;
+  input.focus();
+  const dot = input.value.lastIndexOf('.');
+  input.setSelectionRange(0, dot > 0 ? dot : input.value.length);
+
+  input.onkeydown = async (e) => {
+    e.stopPropagation();
+    if (e.key === 'Escape') { overlay.classList.remove('open'); }
+    if (e.key === 'Enter') {
+      const newName = input.value.trim();
+      const f = files[0];
+      if (!newName || newName === f.name) { overlay.classList.remove('open'); return; }
+      try {
+        const r = await post('/api/action', { action: 'rename', filePath: f.path, newName });
+        lastAction = { type: 'rename', file: { ...f }, from: f.path, to: r.newPath };
+        f.path = r.newPath; f.name = newName;
+        stats.ren++;
+        renderStats(); updateUndoBtn();
+        overlay.classList.remove('open');
+        card.querySelector('.fname').textContent = newName;
+        toast('Renamed');
+      } catch (err) { toast(err.message, true); }
+    }
+  };
+}
+
+// ---------- undo ----------
+function updateUndoBtn() {
+  $('undoBtn').disabled = !lastAction || lastAction.type === 'delete';
+  $('undoBtn').title = lastAction && lastAction.type === 'delete'
+    ? 'Deleted files are in the macOS Trash' : 'Undo (U)';
+}
+
+async function undo() {
+  if (!lastAction || lastAction.type === 'delete') return;
+  const a = lastAction;
+  try {
+    if (a.type === 'keep') {
+      files.unshift(a.file);
+      stats.keep--;
+    } else if (a.type === 'move') {
+      await post('/api/action', { action: 'undo-move', filePath: a.to, dest: a.from });
+      a.file.path = a.from;
+      files.unshift(a.file);
+      stats.move--;
+    } else if (a.type === 'rename') {
+      await post('/api/action', { action: 'undo-rename', filePath: a.to, dest: a.from });
+      const cur = files.find(f => f.path === a.to);
+      if (cur) { cur.path = a.from; cur.name = a.file.name; }
+      stats.ren--;
+    }
+    lastAction = null;
+    combo = 0;
+    renderStats(); updateUndoBtn(); renderStack();
+    toast('Undone');
+  } catch (e) { toast(e.message, true); }
+}
+
+// ---------- gamification ----------
+function bumpCombo() {
+  const now = Date.now();
+  combo = (now - lastActTime < 3000) ? combo + 1 : 1;
+  lastActTime = now;
+  if (combo >= 3) {
+    const el = $('combo');
+    el.textContent = combo >= 10 ? `${combo}x ON FIRE!` : combo >= 6 ? `${combo}x combo!` : `${combo}x combo`;
+    el.classList.remove('pop');
+    void el.offsetWidth;
+    el.classList.add('pop');
+    clearTimeout(bumpCombo._t);
+    bumpCombo._t = setTimeout(() => el.classList.remove('pop'), 900);
+  }
+}
+
+// ---------- toast ----------
+let toastTimer;
+function toast(msg, isErr) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.className = isErr ? 'err show' : 'show';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+// ---------- keyboard ----------
+document.addEventListener('keydown', (e) => {
+  if (!$('game').classList.contains('active')) {
+    if ($('picker').classList.contains('active') && e.key === 'Enter' && document.activeElement === $('dirInput')) startSession();
+    return;
+  }
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key === 'ArrowLeft') { e.preventDefault(); act('delete'); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); act('keep'); }
+  else if (e.key.toLowerCase() === 'r') { e.preventDefault(); openRename(); }
+  else if (e.key.toLowerCase() === 'u') { e.preventDefault(); undo(); }
+  else if (/^[1-9]$/.test(e.key)) {
+    const d = destinations[parseInt(e.key) - 1];
+    if (d) act('move', d);
+  }
+});
+</script>
+</body>
+</html>
