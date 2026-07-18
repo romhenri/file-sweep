@@ -85,6 +85,11 @@
   .progress > div { height: 100%; width: 0%; background: linear-gradient(90deg, #ff5f6d, #ffc371); border-radius: 99px; transition: width .3s; }
   .btn-exit { background: var(--surface2); color: var(--muted); border-radius: 8px; padding: 6px 12px; font-size: 13px; }
   .btn-exit:hover { color: var(--text); }
+  .filter-select {
+    background: var(--surface2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 10px; font-size: 13px; outline: none;
+  }
+  .filter-select:hover { border-color: var(--blue); }
 
   .stats { display: flex; gap: 10px; font-size: 13px; color: var(--muted); }
   .stats b { color: var(--text); }
@@ -117,6 +122,15 @@
   .preview .bigicon { font-size: 110px; color: var(--muted); filter: drop-shadow(0 8px 24px rgba(0,0,0,.5)); }
   .preview audio { width: 85%; }
   .audio-wrap { display: flex; flex-direction: column; align-items: center; gap: 24px; width: 100%; }
+
+  .copy-preview {
+    position: absolute; right: 14px; bottom: 14px; z-index: 6;
+    width: 36px; height: 36px; border-radius: 10px;
+    background: rgba(28,28,40,.85); border: 1px solid var(--border); color: var(--text);
+    display: flex; align-items: center; justify-content: center; font-size: 16px;
+    backdrop-filter: blur(4px); transition: background .15s, border-color .15s;
+  }
+  .copy-preview:hover { background: #2a2a44; border-color: var(--blue); }
 
   .stamp {
     position: absolute; top: 26px; font-size: 34px; font-weight: 900; letter-spacing: 2px;
@@ -160,13 +174,12 @@
   .btn-undo:disabled { opacity: .35; cursor: default; transform: none; }
 
   /* destinations */
-  .destinations { width: min(680px, 100%); display: flex; gap: 8px; align-items: center; overflow-x: auto; padding: 4px 2px 6px; }
-  .destinations::-webkit-scrollbar { height: 5px; }
-  .destinations::-webkit-scrollbar-thumb { background: var(--border); border-radius: 99px; }
+  .destinations { width: min(680px, 100%); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 4px 2px 6px; }
   .dest-chip {
+    position: relative;
     background: var(--surface); border: 1px solid var(--border); color: var(--text);
     border-radius: 14px; padding: 9px 14px; font-size: 13px; white-space: nowrap;
-    display: flex; align-items: center; gap: 8px; transition: all .15s; flex-shrink: 0;
+    display: flex; align-items: center; gap: 8px; transition: all .15s;
   }
   .dest-chip:hover { border-color: var(--blue); background: #23233c; transform: translateY(-2px); }
   .dest-chip .key {
@@ -176,6 +189,35 @@
   .dest-chip .rm { color: var(--muted); font-size: 14px; padding: 0 2px; }
   .dest-chip .rm:hover { color: var(--red); }
   .dest-add { border-style: dashed; color: var(--muted); }
+
+  /* hover-reveal actions on a destination chip — sits in an absolutely
+     positioned overlay above the chip so it never resizes/reflows the row
+     (which was causing the flicker). Delayed reveal so a quick mouse
+     pass-over doesn't trigger it; hides instantly on leave. */
+  .dest-hover-actions {
+    position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%);
+    display: flex; gap: 4px; padding: 5px;
+    background: var(--surface2); border: 1px solid var(--border); border-radius: 9px;
+    box-shadow: 0 8px 20px rgba(0,0,0,.4);
+    opacity: 0; visibility: hidden; pointer-events: none;
+    transition: opacity .15s;
+    z-index: 20;
+  }
+  .dest-chip:hover .dest-hover-actions {
+    opacity: 1; visibility: visible; pointer-events: auto;
+    transition-delay: .45s;
+  }
+  .dico {
+    background: var(--surface2); border: 1px solid var(--border); color: var(--muted);
+    font-size: 10px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase;
+    padding: 3px 7px; border-radius: 6px; white-space: nowrap;
+  }
+  .dico:hover { color: var(--text); border-color: var(--blue); }
+
+  .empty-filter {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: var(--muted); font-size: 15px; text-align: center; padding: 24px;
+  }
 
   /* combo */
   #combo {
@@ -239,6 +281,7 @@
   <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><line x1="2" y1="2" x2="9.54" y2="9.54"/><circle cx="11" cy="11" r="2"/></symbol>
   <symbol id="i-type" viewBox="0 0 24 24"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></symbol>
   <symbol id="i-award" viewBox="0 0 24 24"><circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
 </svg>
 
 <!-- ============ FOLDER PICKER ============ -->
@@ -273,6 +316,7 @@
     <span class="folder" id="folderLabel"></span>
     <div class="progress"><div id="progressFill"></div></div>
     <span class="counter" id="counter"></span>
+    <select id="filterFormat" class="filter-select" onchange="setFilter(this.value)" title="Filter by file format"></select>
   </div>
   <div class="stats">
     <span><svg class="icon"><use href="#i-check"/></svg> kept <b id="statKeep">0</b></span>
@@ -291,11 +335,11 @@
     <button class="action-btn btn-delete" onclick="act('delete')" title="Delete (←)">
       <span class="ico"><svg class="icon"><use href="#i-trash"/></svg></span><span class="lbl">DELETE</span>
     </button>
-    <button class="action-btn btn-rename" onclick="openRename()" title="Rename (R)">
-      <span class="ico"><svg class="icon"><use href="#i-edit"/></svg></span><span class="lbl">RENAME</span>
-    </button>
     <button class="action-btn btn-keep" onclick="act('keep')" title="Keep (→)">
       <span class="ico"><svg class="icon"><use href="#i-check"/></svg></span><span class="lbl">KEEP</span>
+    </button>
+    <button class="action-btn btn-rename" onclick="openRename()" title="Rename (R)">
+      <span class="ico"><svg class="icon"><use href="#i-edit"/></svg></span><span class="lbl">RENAME</span>
     </button>
   </div>
 
@@ -328,8 +372,10 @@
 
 <script>
 // ---------- state ----------
-let files = [];          // remaining queue (current = files[0])
-let total = 0;
+let files = [];          // remaining queue (current = files[0]), filtered view of allFiles
+let allFiles = [];       // full snapshot fetched at session start
+let donePaths = new Set(); // paths already actioned this session
+let filterExt = '';      // '' = all formats
 let currentDir = '';
 let destinations = [];
 let stats = { keep: 0, del: 0, move: 0, ren: 0, freed: 0 };
@@ -395,8 +441,10 @@ async function startSession() {
   try {
     const data = await api('/api/files?dir=' + encodeURIComponent(dir));
     if (!data.files.length) return toast('No files in that folder', true);
-    files = data.files;
-    total = files.length;
+    allFiles = data.files;
+    donePaths = new Set();
+    filterExt = '';
+    files = allFiles.slice();
     currentDir = data.dir;
     stats = { keep: 0, del: 0, move: 0, ren: 0, freed: 0 };
     lastAction = null; combo = 0;
@@ -404,6 +452,7 @@ async function startSession() {
     $('folderLabel').title = data.dir;
     showScreen('game');
     renderDestinations();
+    renderFilterOptions();
     renderStats();
     renderStack();
   } catch (e) { toast(e.message, true); }
@@ -448,6 +497,7 @@ function buildCard(f, behind) {
   el.innerHTML = `
     <div class="preview">
       ${buildPreview(f)}
+      ${f.preview === 'text' ? `<button class="copy-preview" title="Copy text" onclick="copyPreviewText(this)">${icon('copy')}</button>` : ''}
       <div class="stamp trash">TRASH</div>
       <div class="stamp keep">KEEP</div>
     </div>
@@ -469,6 +519,13 @@ function buildCard(f, behind) {
   return el;
 }
 
+async function copyPreviewText(btn) {
+  const pre = btn.closest('.preview').querySelector('pre');
+  if (!pre) return;
+  try { await navigator.clipboard.writeText(pre.textContent); toast('Copied to clipboard'); }
+  catch { toast('Could not copy', true); }
+}
+
 function escapeHtml(s) {
   return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -476,7 +533,14 @@ function escapeHtml(s) {
 function renderStack() {
   const stack = $('stack');
   stack.innerHTML = '';
-  if (!files.length) return finishSession();
+  if (!files.length) {
+    const stillLeft = allFiles.some(f => !donePaths.has(f.path));
+    if (filterExt && stillLeft) {
+      stack.innerHTML = `<div class="empty-filter">No more ${escapeHtml(filterExt)} files — clear the filter to keep going</div>`;
+      return renderProgress();
+    }
+    return finishSession();
+  }
   if (files[1]) stack.appendChild(buildCard(files[1], true));
   const top = buildCard(files[0], false);
   stack.appendChild(top);
@@ -484,10 +548,41 @@ function renderStack() {
   renderProgress();
 }
 
+function filteredTotal() {
+  return filterExt ? allFiles.filter(f => f.ext === filterExt).length : allFiles.length;
+}
+
 function renderProgress() {
-  const done = total - files.length;
-  $('progressFill').style.width = (done / total * 100) + '%';
-  $('counter').textContent = `${done}/${total}`;
+  const totalNow = filteredTotal();
+  const done = totalNow - files.length;
+  $('progressFill').style.width = (totalNow ? done / totalNow * 100 : 0) + '%';
+  $('counter').textContent = `${done}/${totalNow}`;
+}
+
+// ---------- format filter ----------
+function renderFilterOptions() {
+  const sel = $('filterFormat');
+  const remaining = allFiles.filter(f => !donePaths.has(f.path));
+  const exts = [...new Set(remaining.map(f => f.ext).filter(Boolean))].sort();
+  if (filterExt && !exts.includes(filterExt)) {
+    // the format just ran out — fall back to showing everything left
+    filterExt = '';
+    applyFilter();
+  }
+  sel.innerHTML = '<option value="">All formats</option>' +
+    exts.map(e => `<option value="${e}">${e.slice(1).toUpperCase()}</option>`).join('');
+  sel.value = filterExt;
+}
+
+function applyFilter() {
+  const remaining = allFiles.filter(f => !donePaths.has(f.path));
+  files = filterExt ? remaining.filter(f => f.ext === filterExt) : remaining;
+}
+
+function setFilter(ext) {
+  filterExt = ext;
+  applyFilter();
+  renderStack();
 }
 
 function renderStats() {
@@ -505,10 +600,17 @@ function renderDestinations() {
     const chip = document.createElement('button');
     chip.className = 'dest-chip';
     chip.title = d;
-    chip.innerHTML = `${i < 9 ? `<span class="key">${i + 1}</span>` : ''}${icon('folder')} ${escapeHtml(d.split('/').pop())} <span class="rm" title="Remove">✕</span>`;
+    chip.innerHTML = `${i < 9 ? `<span class="key">${i + 1}</span>` : ''}${icon('folder')} ${escapeHtml(d.split('/').pop())}
+      <span class="dest-hover-actions">
+        <span class="dico" data-act="copy" title="Copy path">copy</span>
+        <span class="dico" data-act="edit" title="Edit path">edit</span>
+        <span class="dico" data-act="dup" title="Duplicate">dup</span>
+      </span>
+      <span class="rm" data-act="remove" title="Remove">✕</span>`;
     chip.onclick = (e) => {
-      if (e.target.classList.contains('rm')) removeDestination(d);
-      else act('move', d);
+      const t = e.target.closest('[data-act]');
+      if (t) { e.stopPropagation(); return destAction(t.dataset.act, d); }
+      act('move', d);
     };
     row.appendChild(chip);
   });
@@ -537,6 +639,34 @@ async function removeDestination(dir) {
   } catch (e) { toast(e.message, true); }
 }
 
+// ---------- hover actions on a destination chip ----------
+async function destAction(action, dir) {
+  if (action === 'remove') return removeDestination(dir);
+  if (action === 'copy') {
+    try { await navigator.clipboard.writeText(dir); toast('Path copied'); }
+    catch { toast('Could not copy path', true); }
+  } else if (action === 'edit') {
+    const newDir = prompt('Edit destination path:', dir);
+    if (!newDir || newDir === dir) return;
+    try {
+      await post('/api/destinations/remove', { dir });
+      const cfg = await post('/api/destinations', { dir: newDir });
+      destinations = cfg.destinations;
+      renderDestinations();
+      toast('Destination updated');
+    } catch (e) { toast(e.message, true); }
+  } else if (action === 'dup') {
+    const newDir = prompt('Duplicate destination as (edit the path, then confirm):', dir);
+    if (!newDir) return;
+    try {
+      const cfg = await post('/api/destinations', { dir: newDir });
+      destinations = cfg.destinations;
+      renderDestinations();
+      toast('Destination duplicated');
+    } catch (e) { toast(e.message, true); }
+  }
+}
+
 // ---------- drag / swipe ----------
 function attachDrag(card) {
   let startX = 0, startY = 0, dx = 0, dy = 0, dragging = false;
@@ -544,7 +674,7 @@ function attachDrag(card) {
   const keep = card.querySelector('.stamp.keep');
 
   card.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('video, audio, input, .rename-overlay, pre, iframe')) return;
+    if (e.target.closest('video, audio, input, .rename-overlay, pre, iframe, .copy-preview')) return;
     dragging = true;
     startX = e.clientX; startY = e.clientY;
     card.classList.add('dragging');
@@ -625,8 +755,10 @@ async function act(action, dest) {
 }
 
 function advance() {
-  files.shift();
+  donePaths.add(files[0].path);
   busy = false;
+  applyFilter();
+  renderFilterOptions();
   renderStack();
 }
 
@@ -678,26 +810,37 @@ function updateUndoBtn() {
     ? 'Deleted files are in the macOS Trash' : 'Undo (U)';
 }
 
+function moveToFront(f) {
+  const idx = files.findIndex(x => x.path === f.path);
+  if (idx > 0) { files.splice(idx, 1); files.unshift(f); }
+  // idx === -1 means the current format filter excludes it — leave it out of view
+}
+
 async function undo() {
   if (!lastAction || lastAction.type === 'delete') return;
   const a = lastAction;
   try {
     if (a.type === 'keep') {
-      files.unshift(a.file);
+      donePaths.delete(a.file.path);
+      applyFilter();
+      moveToFront(a.file);
       stats.keep--;
     } else if (a.type === 'move') {
       await post('/api/action', { action: 'undo-move', filePath: a.to, dest: a.from });
       a.file.path = a.from;
-      files.unshift(a.file);
+      donePaths.delete(a.from);
+      applyFilter();
+      moveToFront(a.file);
       stats.move--;
     } else if (a.type === 'rename') {
       await post('/api/action', { action: 'undo-rename', filePath: a.to, dest: a.from });
-      const cur = files.find(f => f.path === a.to);
+      const cur = allFiles.find(f => f.path === a.to);
       if (cur) { cur.path = a.from; cur.name = a.file.name; }
       stats.ren--;
     }
     lastAction = null;
     combo = 0;
+    renderFilterOptions();
     renderStats(); updateUndoBtn(); renderStack();
     toast('Undone');
   } catch (e) { toast(e.message, true); }
