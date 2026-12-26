@@ -2,6 +2,7 @@
 // File Sweep — local file triage server (zero dependencies)
 // Run: node server.js  →  http://localhost:4321
 
+const runAgent = require('./agent');
 const http = require('http');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -81,14 +82,14 @@ function trashFile(filePath) {
   // Move to macOS Trash via Finder (recoverable), fallback to sidecar trash dir
   return new Promise((resolve, reject) => {
     if (process.platform === 'darwin') {
-      execFile('osascript', ['-e',
-        `tell application "Finder" to delete POSIX file ${JSON.stringify(filePath)}`],
-        (err) => err ? reject(new Error('Trash failed: ' + err.message)) : resolve());
+      execFile('osascript', [path.join(__dirname, 'trash.applescript'), filePath],
+        (err, stdout) => err ? reject(new Error('Trash failed: ' + err.message))
+          : resolve(stdout.replace(/\n$/, '')));
     } else {
       const trashDir = path.join(os.homedir(), '.file-sweep-trash');
       fs.mkdirSync(trashDir, { recursive: true });
       const dest = path.join(trashDir, Date.now() + '-' + path.basename(filePath));
-      fs.rename(filePath, dest, (err) => err ? reject(err) : resolve());
+      fs.rename(filePath, dest, (err) => err ? reject(err) : resolve(dest));
     }
   });
 }
@@ -215,14 +216,26 @@ const routes = {
     }
   },
 
+  'POST /api/agent': async (req, res) => {
+    const host = req.headers.host;
+    if (![HOST, 'localhost'].some(h => host === h + ':' + PORT) ||
+        req.headers.origin !== 'http://' + host || req.headers['content-type'] !== 'application/json') {
+      return json(res, 403, { error: 'Use File Sweep on localhost.' });
+    }
+    const controller = new AbortController();
+    res.on('close', () => controller.abort());
+    const body = await readBody(req);
+    json(res, 200, await runAgent(body, controller.signal));
+  },
+
   'POST /api/action': async (req, res) => {
-    const { action, filePath, newName, dest } = await readBody(req);
+    const { action, filePath, newName, dest, identity, createFolder } = await readBody(req);
     const stat = await fsp.stat(filePath);
     if (!stat.isFile()) return json(res, 400, { error: 'Not a file' });
 
     if (action === 'delete') {
-      await trashFile(filePath);
-      return json(res, 200, { ok: true });
+      const newPath = await trashFile(filePath);
+      return json(res, 200, { ok: true, newPath, identity: stat.dev + ':' + stat.ino });
     }
     if (action === 'rename') {
       if (!newName || newName.includes('/') || newName.includes('\0')) {
@@ -235,16 +248,32 @@ const routes = {
     }
     if (action === 'move') {
       const destAbs = path.resolve(expandHome(dest));
+      if (createFolder === true) {
+        if (req.headers.origin !== 'http://' + req.headers.host || req.headers['content-type'] !== 'application/json') {
+          return json(res, 403, { error: 'Use File Sweep on localhost.' });
+        }
+        if (destAbs === path.dirname(filePath)) return json(res, 400, { error: 'File is already in this folder' });
+        await fsp.mkdir(destAbs, { recursive: true });
+      }
       if (!fs.existsSync(destAbs) || !fs.statSync(destAbs).isDirectory()) {
         return json(res, 400, { error: 'Destination is not a directory' });
       }
       const newPath = await moveFile(filePath, destAbs);
       return json(res, 200, { ok: true, newPath });
     }
-    if (action === 'undo-move' || action === 'undo-rename') {
+    if (['undo-move', 'undo-rename', 'undo-delete'].includes(action)) {
+      if (action === 'undo-delete' && identity !== stat.dev + ':' + stat.ino) {
+        return json(res, 409, { error: 'The item in Trash has changed' });
+      }
       // filePath = current location, dest = original full path
-      if (fs.existsSync(dest)) return json(res, 409, { error: 'Original path is occupied' });
-      await fsp.rename(filePath, dest);
+      if (fs.lstatSync(dest, { throwIfNoEntry: false })) return json(res, 409, { error: 'Original path is occupied' });
+      try {
+        await fsp.rename(filePath, dest);
+      } catch (err) {
+        if (err.code !== 'EXDEV') throw err;
+        await fsp.copyFile(filePath, dest, fs.constants.COPYFILE_EXCL);
+        await fsp.unlink(filePath);
+      }
       return json(res, 200, { ok: true });
     }
     json(res, 400, { error: 'Unknown action' });
